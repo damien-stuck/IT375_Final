@@ -8,7 +8,7 @@ Your job in Track B: find the problems, fix them, and document what you did.
 """
 import os
 import sqlite3
-from flask import Flask, request, session, redirect, render_template_string, g
+from flask import Flask, request, session, redirect, render_template_string, g, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
@@ -66,7 +66,10 @@ PAGE = """
 <h1>SecureNotes</h1>
 <p>{% if session.get('user') %}Logged in as {{ session['user'] }} |
 <a href="/notes">My notes</a> | <a href="/search">Search</a> |
-<a href="/admin">Admin</a> | <a href="/logout">Logout</a>
+{% if session.get('role') == 'admin' %}
+<a href="/admin">Admin</a> |
+{% endif %}
+<a href="/logout">Logout</a>
 {% else %}<a href="/login">Login</a> | <a href="/register">Register</a>{% endif %}</p><hr>
 {{ body|safe }}
 """
@@ -107,9 +110,8 @@ def login():
         p = request.form["password"]
 
         db = get_db()
-
         user = db.execute(
-            "SELECT * FROM users WHERE username = ?", (u,)
+            "SELECT id, username, password, role FROM users WHERE username = ?", (u,)
         ).fetchone()
 
         if user and check_password_hash(user["password"], p):
@@ -168,11 +170,28 @@ def search():
 
 @app.route("/admin")
 def admin():
-    users = get_db().execute("SELECT * FROM users").fetchall()
-    rows = "".join(f"<tr><td>{u['id']}</td><td>{u['username']}</td><td>{u['password']}</td>"
-                   f"<td>{u['role']}</td><td>{u['ssn']}</td></tr>" for u in users)
-    return page(f"<h2>Admin: all users</h2><table border=1>{rows}</table>")
+    if "uid" not in session:
+        return redirect("/login")
 
+    db = get_db()
+
+    user = db.execute(
+        "SELECT role FROM users WHERE id = ?", (session["uid"],)
+    ).fetchone()
+
+    if not user or user["role"] != "admin":
+        abort(403)
+
+    users = db.execute(
+        "SELECT id, username, role FROM users"
+    ).fetchall()
+
+    rows = "".join(
+        f"<tr><td>{u['id']}</td><td>{u['username']}</td>"
+        f"<td>{u['role']}</td></tr>" for u in users
+    )
+
+    return page(f"<h2>Admin: all users</h2><table border=1>{rows}</table>")
 
 if __name__ == "__main__":
     init_db()
