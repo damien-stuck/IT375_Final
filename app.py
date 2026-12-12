@@ -6,9 +6,9 @@ WARNING: This application contains deliberate security flaws for teaching.
 Run it only on your own computer (localhost). Never deploy it or put real data in it.
 Your job in Track B: find the problems, fix them, and document what you did.
 """
-import hashlib
 import sqlite3
 from flask import Flask, request, session, redirect, render_template_string, g
+from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
 app.secret_key = "secret123"
@@ -40,13 +40,20 @@ def init_db():
         CREATE TABLE notes (id INTEGER PRIMARY KEY, owner_id INTEGER, title TEXT, body TEXT);
         """
     )
-    md5 = lambda s: hashlib.md5(s.encode()).hexdigest()
-    db.execute("INSERT INTO users (username, password, role, ssn) VALUES (?,?,?,?)",
-               ("admin", md5("admin123"), "admin", "000-00-0001"))
-    db.execute("INSERT INTO users (username, password, role, ssn) VALUES (?,?,?,?)",
-               ("alice", md5("password1"), "user", "000-00-0002"))
+    db.execute(
+        "INSERT INTO users (username, password, role, ssn) VALUES (?,?,?,?)",
+        ("admin", generate_password_hash("admin123", method="scrypt"),
+         "admin", "000-00-0001")
+    )
+    db.execute(
+        "INSERT INTO users (username, password, role, ssn) VALUES (?,?,?,?)",
+        ("alice", generate_password_hash("password1", method="scrypt"),
+         "user", "000-00-0002")
+    )
+
     db.execute("INSERT INTO notes (owner_id, title, body) VALUES (2, 'Welcome', 'My first note')")
     db.execute("INSERT INTO notes (owner_id, title, body) VALUES (1, 'Admin only', 'Backup code: 7731')")
+
     db.commit()
     db.close()
 
@@ -76,14 +83,17 @@ def register():
     if request.method == "POST":
         u = request.form["username"]
         p = request.form["password"]
-        role = request.form.get("role", "user")
-        h = hashlib.md5(p.encode()).hexdigest()
+        role = "user"
+        h = generate_password_hash(p, method="scrypt")
         db = get_db()
-        db.execute(f"INSERT INTO users (username, password, role, ssn) VALUES ('{u}', '{h}', '{role}', '')")
+        db.execute(
+            "INSERT INTO users (username, password, role, ssn) VALUES (?,?,?,?)",
+            (u, h, role, "")
+        )
         db.commit()
         return redirect("/login")
     return page('<form method="post">User <input name="username"> Password '
-                '<input name="password"> <input type="hidden" name="role" value="user">'
+                '<input type="password" name="password"> '
                 '<button>Register</button></form>')
 
 
@@ -92,19 +102,23 @@ def login():
     if request.method == "POST":
         u = request.form["username"]
         p = request.form["password"]
-        h = hashlib.md5(p.encode()).hexdigest()
+
         db = get_db()
-        query = f"SELECT * FROM users WHERE username = '{u}' AND password = '{h}'"
-        print("LOGIN ATTEMPT:", u, p)
-        user = db.execute(query).fetchone()
-        if user:
+
+        user = db.execute(
+            "SELECT * FROM users WHERE username = ?", (u,)
+        ).fetchone()
+
+        if user and check_password_hash(user["password"], p):
+            session.clear()
             session["user"] = user["username"]
             session["uid"] = user["id"]
             session["role"] = user["role"]
             return redirect("/notes")
-        return page(f"Login failed for {u}. Query was: {query}")
+
+        return page("Invalid username or password.")
     return page('<form method="post">User <input name="username"> Password '
-                '<input name="password"> <button>Login</button></form>')
+                '<input type="password" name="password"> <button>Login</button></form>')
 
 
 @app.route("/logout")
