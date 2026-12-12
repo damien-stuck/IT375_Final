@@ -41,3 +41,29 @@ Your hardened app still has to meet the Final Project minimum requirements: two 
 Follow the Final Project document (Modules > Final Week > Final Project). Put your fixed code in your own GitHub repository, and list every vulnerability you found, how you found it, and how you fixed it in your report. Run a SAST or DAST scan (Week 9) and include the results. Do not upload `securenotes.db` or any real secrets to GitHub.
 
 You are not given a list of the vulnerabilities. Finding them is part of the assignment.
+
+## Configuration
+
+### Session Signing Key
+
+A randomly generated session signing key is required before starting
+the application.
+
+**Linux (Bash):**
+```bash
+export SECURENOTES_SECRET_KEY=$(python -c "import secrets; print(secrets.token_hex(32))")
+```
+
+**Windows (PowerShell):**
+```powershell
+$env:SECURENOTES_SECRET_KEY = python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Start the application from the same terminal:
+
+```bash
+python app.py
+```
+
+The environment variable must be configured for each new terminal
+session. Generating a new key invalidates existing session cookies.

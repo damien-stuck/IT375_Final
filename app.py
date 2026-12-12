@@ -6,12 +6,15 @@ WARNING: This application contains deliberate security flaws for teaching.
 Run it only on your own computer (localhost). Never deploy it or put real data in it.
 Your job in Track B: find the problems, fix them, and document what you did.
 """
+import os
 import sqlite3
 from flask import Flask, request, session, redirect, render_template_string, g
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
-app.secret_key = "secret123"
+app.secret_key = os.environ["SECURENOTES_SECRET_KEY"]
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 DB = "securenotes.db"
 
 
