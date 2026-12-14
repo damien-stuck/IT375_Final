@@ -10,6 +10,7 @@ import os
 import sqlite3
 from flask import Flask, request, session, redirect, render_template_string, g, abort
 from werkzeug.security import generate_password_hash, check_password_hash
+from markupsafe import escape
 
 app = Flask(__name__)
 app.secret_key = os.environ["SECURENOTES_SECRET_KEY"]
@@ -142,7 +143,7 @@ def notes():
                    (session["uid"], request.form["title"], request.form["body"]))
         db.commit()
     rows = db.execute("SELECT * FROM notes WHERE owner_id = ?", (session["uid"],)).fetchall()
-    items = "".join(f"<li><a href='/note/{r['id']}'>{r['title']}</a></li>" for r in rows)
+    items = "".join(f"<li><a href='/note/{r['id']}'>{escape(r['title'])}</a></li>" for r in rows)
     form = ('<form method="post">Title <input name="title"> Body <input name="body">'
             '<button>Add note</button></form>')
     return page(f"<h2>My notes</h2><ul>{items}</ul>{form}")
@@ -155,7 +156,7 @@ def note(note_id):
     r = get_db().execute("SELECT title, body FROM notes WHERE id = ? AND owner_id = ?", (note_id, session["uid"])).fetchone()
     if r is None:
         abort(404)
-    return page(f"<h2>{r['title']}</h2><p>{r['body']}</p>")
+    return page(f"<h2>{escape(r['title'])}</h2><p>{escape(r['body'])}</p>")
 
 
 @app.route("/search")
@@ -167,8 +168,8 @@ def search():
     if q:
         rows = get_db().execute(
             "SELECT title FROM notes WHERE owner_id = ? AND title LIKE ?",(session["uid"], f"%{q}%")).fetchall()
-        results = "".join(f"<li>{r['title']}</li>" for r in rows)
-        results = f"<p>Results for {q}:</p><ul>{results}</ul>"
+        results = "".join(f"<li>{escape(r['title'])}</li>" for r in rows)
+        results = f"<p>Results for {escape(q)}:</p><ul>{results}</ul>"
     return page('<form>Search <input name="q"><button>Go</button></form>' + results)
 
 
@@ -191,8 +192,8 @@ def admin():
     ).fetchall()
 
     rows = "".join(
-        f"<tr><td>{u['id']}</td><td>{u['username']}</td>"
-        f"<td>{u['role']}</td></tr>" for u in users
+        f"<tr><td>{u['id']}</td><td>{escape(u['username'])}</td>"
+        f"<td>{escape(u['role'])}</td></tr>" for u in users
     )
 
     return page(f"<h2>Admin: all users</h2><table border=1>{rows}</table>")
