@@ -50,19 +50,19 @@ def init_db():
         DROP TABLE IF EXISTS users;
         DROP TABLE IF EXISTS notes;
         CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT,
-                            role TEXT, ssn TEXT);
+                            role TEXT);
         CREATE TABLE notes (id INTEGER PRIMARY KEY, owner_id INTEGER, title TEXT, body TEXT);
         """
     )
     db.execute(
-        "INSERT INTO users (username, password, role, ssn) VALUES (?,?,?,?)",
+        "INSERT INTO users (username, password, role) VALUES (?,?,?)",
         ("admin", generate_password_hash("admin123", method="scrypt"),
-         "admin", "000-00-0001")
+         "admin")
     )
     db.execute(
-        "INSERT INTO users (username, password, role, ssn) VALUES (?,?,?,?)",
+        "INSERT INTO users (username, password, role) VALUES (?,?,?)",
         ("alice", generate_password_hash("password1", method="scrypt"),
-         "user", "000-00-0002")
+         "user")
     )
 
     db.execute(
@@ -121,8 +121,8 @@ def register():
         db = get_db()
         try:
             db.execute(
-                "INSERT INTO users (username, password, role, ssn) VALUES (?,?,?,?)",
-                (u, h, role, "")
+                "INSERT INTO users (username, password, role) VALUES (?,?,?)",
+                (u, h, role)
             )
             db.commit()
         except sqlite3.IntegrityError:
