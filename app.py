@@ -1,15 +1,29 @@
 """
-IT375 Final Project - Track B: INTENTIONALLY INSECURE BASELINE
-SecureNotes: a tiny notes app with users and an admin.
+IT375 Final Project - Track B: Hardened
+SecureNotes
+A Flask-based notes application supporting user registration,
+authentication, private notes, search, and administrative access.
 
-WARNING: This application contains deliberate security flaws for teaching.
+Security controls:
+    - Salted scrypt password hashing
+    - Role-based access control
+    - Note ownership enforcement
+    - Parameterized SQL queries
+    - Server-side input validation
+    - HTML output escaping
+    - CSRF protection
+    - Secure session configuration
+    - Authenticated encryption of note contents
+    - Data minimization
+    - Safe error handling and security event logging
+
 Run it only on your own computer (localhost). Never deploy it or put real data in it.
-Your job in Track B: find the problems, fix them, and document what you did.
 """
 import os
 import re
 import sqlite3
 import logging
+
 from flask import Flask, request, session, redirect, render_template_string, g, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 from markupsafe import escape
@@ -18,6 +32,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 app = Flask(__name__)
 app.logger.setLevel(logging.INFO)
+# Suppress routine access logs to avoid logging potentially sensitive queries.
 logging.getLogger("werkzeug").setLevel(logging.WARNING)
 app.secret_key = os.environ["SECURENOTES_SECRET_KEY"]
 app.config["SESSION_COOKIE_HTTPONLY"] = True
@@ -55,6 +70,7 @@ def init_db():
         CREATE TABLE notes (id INTEGER PRIMARY KEY, owner_id INTEGER, title TEXT, body TEXT);
         """
     )
+    # Demonstration accounts for local testing use only.
     db.execute(
         "INSERT INTO users (username, password, role) VALUES (?,?,?)",
         ("admin", generate_password_hash("admin123", method="scrypt"),
@@ -77,7 +93,8 @@ def init_db():
     db.commit()
     db.close()
 
-
+# Retain the baseline HTML rendering.
+# Dynamic content must be escaped before being passed to page().
 PAGE = """
 <!doctype html><title>SecureNotes</title>
 <h1>SecureNotes</h1>
@@ -229,6 +246,7 @@ def note(note_id):
 def search():
     if "uid" not in session:
         return redirect ("/login")
+    # Search note titles only; note bodies remain encrypted at rest.
     q = request.args.get("q", "")
     if len(q) > 100:
         return page("Search query is too long."), 400
@@ -268,6 +286,7 @@ def admin():
     return page(f"<h2>Admin: all users</h2><table border=1>{rows}</table>")
 
 if __name__ == "__main__":
+    # Initialize the database only on first launch to preserve data.
     if not os.path.exists(DB):
         init_db()
     app.run(host="127.0.0.1", port=5000, debug=False)
