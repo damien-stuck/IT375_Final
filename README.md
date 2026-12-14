@@ -67,3 +67,24 @@ python app.py
 
 The environment variable must be configured for each new terminal
 session. Generating a new key invalidates existing session cookies.
+
+### Encryption Key
+
+Generate an encryption key before starting the application for the
+first time:
+
+```bash
+python -c "from cryptography.fernet import Fernet; open('securenotes.key', 'xb').write(Fernet.generate_key())"
+```
+
+On Linux, restrict access to the key file:
+
+```bash
+chmod 600 securenotes.key
+```
+
+On Windows, restrict access through the file's security permissions.
+
+The encryption key must be retained between application restarts.
+Deleting or replacing the key will prevent decryption of existing
+encrypted notes.

@@ -13,6 +13,7 @@ from flask import Flask, request, session, redirect, render_template_string, g, 
 from werkzeug.security import generate_password_hash, check_password_hash
 from markupsafe import escape
 from flask_wtf.csrf import CSRFProtect, generate_csrf
+from cryptography.fernet import Fernet, InvalidToken
 
 app = Flask(__name__)
 app.secret_key = os.environ["SECURENOTES_SECRET_KEY"]
@@ -20,7 +21,8 @@ app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 csrf = CSRFProtect(app)
 DB = "securenotes.db"
-
+with open("securenotes.key", "rb") as key_file:
+    cipher = Fernet(key_file.read())
 
 def get_db():
     if "db" not in g:
@@ -35,6 +37,11 @@ def close_db(exc):
     if db is not None:
         db.close()
 
+def encrypt_note(body):
+    return cipher.encrypt(body.encode("utf-8")).decode("utf-8")
+
+def decrypt_note(body):
+    return cipher.decrypt(body.encode("utf-8")).decode("utf-8")
 
 def init_db():
     db = sqlite3.connect(DB)
@@ -58,9 +65,14 @@ def init_db():
          "user", "000-00-0002")
     )
 
-    db.execute("INSERT INTO notes (owner_id, title, body) VALUES (2, 'Welcome', 'My first note')")
-    db.execute("INSERT INTO notes (owner_id, title, body) VALUES (1, 'Admin only', 'Backup code: 7731')")
-
+    db.execute(
+        "INSERT INTO notes (owner_id, title, body) VALUES (?,?,?)",
+        (2, "Welcome", encrypt_note("My first note"))
+    )
+    db.execute(
+        "INSERT INTO notes (owner_id, title, body) VALUES (?,?,?)",
+        (1, "Admin only", encrypt_note("Backup code: 7731"))
+    )
     db.commit()
     db.close()
 
@@ -172,9 +184,9 @@ def notes():
             return page("Invalid note body."), 400
 
         db.execute("INSERT INTO notes (owner_id, title, body) VALUES (?,?,?)",
-                   (session["uid"], title, body))
+                   (session["uid"], title, encrypt_note(body)))
         db.commit()
-    rows = db.execute("SELECT * FROM notes WHERE owner_id = ?", (session["uid"],)).fetchall()
+    rows = db.execute("SELECT id, title FROM notes WHERE owner_id = ?", (session["uid"],)).fetchall()
     items = "".join(f"<li><a href='/note/{r['id']}'>{escape(r['title'])}</a></li>" for r in rows)
     form = ('<form method="post">' + csrf_field() +
             'Title <input name="title"> Body <input name="body">'
@@ -189,7 +201,12 @@ def note(note_id):
     r = get_db().execute("SELECT title, body FROM notes WHERE id = ? AND owner_id = ?", (note_id, session["uid"])).fetchone()
     if r is None:
         abort(404)
-    return page(f"<h2>{escape(r['title'])}</h2><p>{escape(r['body'])}</p>")
+
+    try:
+        body = decrypt_note(r["body"])
+    except InvalidToken:
+        return page ("Unable to decrypt note."), 500
+    return page(f"<h2>{escape(r['title'])}</h2><p>{escape(body)}</p>")
 
 
 @app.route("/search")
