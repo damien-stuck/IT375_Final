@@ -7,6 +7,7 @@ Run it only on your own computer (localhost). Never deploy it or put real data i
 Your job in Track B: find the problems, fix them, and document what you did.
 """
 import os
+import re
 import sqlite3
 from flask import Flask, request, session, redirect, render_template_string, g, abort
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -39,7 +40,7 @@ def init_db():
         """
         DROP TABLE IF EXISTS users;
         DROP TABLE IF EXISTS notes;
-        CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, password TEXT,
+        CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT,
                             role TEXT, ssn TEXT);
         CREATE TABLE notes (id INTEGER PRIMARY KEY, owner_id INTEGER, title TEXT, body TEXT);
         """
@@ -88,16 +89,27 @@ def index():
 @app.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "POST":
-        u = request.form["username"]
-        p = request.form["password"]
+        u = request.form.get("username", "").lower()
+        if not re.fullmatch(r"[a-z0-9_-]{3,32}", u):
+            return page("Invalid username."), 400
+
+        p = request.form.get("password", "")
+        if not 8 <= len(p) <= 128:
+            return page("Password must contain between 8 and 128 characters."), 400
+
         role = "user"
         h = generate_password_hash(p, method="scrypt")
         db = get_db()
-        db.execute(
-            "INSERT INTO users (username, password, role, ssn) VALUES (?,?,?,?)",
-            (u, h, role, "")
-        )
-        db.commit()
+        try:
+            db.execute(
+                "INSERT INTO users (username, password, role, ssn) VALUES (?,?,?,?)",
+                (u, h, role, "")
+            )
+            db.commit()
+        except sqlite3.IntegrityError:
+            db.rollback()
+            return page("Unable to register username."), 409
+
         return redirect("/login")
     return page('<form method="post">User <input name="username"> Password '
                 '<input type="password" name="password"> '
@@ -107,9 +119,12 @@ def register():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        u = request.form["username"]
-        p = request.form["password"]
-
+        u = request.form.get("username", "").lower()
+        if not re.fullmatch(r"[a-z0-9_-]{3,32}", u):
+            return page("Invalid username or password."), 400
+        p = request.form.get("password", "")
+        if not 8 <= len(p) <= 128:
+            return page("Invalid username or password."), 400
         db = get_db()
         user = db.execute(
             "SELECT id, username, password, role FROM users WHERE username = ?", (u,)
@@ -139,8 +154,16 @@ def notes():
         return redirect("/login")
     db = get_db()
     if request.method == "POST":
+        title = request.form.get("title", "")
+        body = request.form.get("body", "")
+        if not title.strip() or len(title) > 100:
+            return page("Invalid note title."), 400
+
+        if not body.strip() or len(body) > 5000:
+            return page("Invalid note body."), 400
+
         db.execute("INSERT INTO notes (owner_id, title, body) VALUES (?,?,?)",
-                   (session["uid"], request.form["title"], request.form["body"]))
+                   (session["uid"], title, body))
         db.commit()
     rows = db.execute("SELECT * FROM notes WHERE owner_id = ?", (session["uid"],)).fetchall()
     items = "".join(f"<li><a href='/note/{r['id']}'>{escape(r['title'])}</a></li>" for r in rows)
@@ -164,6 +187,8 @@ def search():
     if "uid" not in session:
         return redirect ("/login")
     q = request.args.get("q", "")
+    if len(q) > 100:
+        return page("Search query is too long."), 400
     results = ""
     if q:
         rows = get_db().execute(
