@@ -12,11 +12,13 @@ import sqlite3
 from flask import Flask, request, session, redirect, render_template_string, g, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 from markupsafe import escape
+from flask_wtf.csrf import CSRFProtect, generate_csrf
 
 app = Flask(__name__)
 app.secret_key = os.environ["SECURENOTES_SECRET_KEY"]
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+csrf = CSRFProtect(app)
 DB = "securenotes.db"
 
 
@@ -66,13 +68,16 @@ def init_db():
 PAGE = """
 <!doctype html><title>SecureNotes</title>
 <h1>SecureNotes</h1>
-<p>{% if session.get('user') %}Logged in as {{ session['user'] }} |
+<div>{% if session.get('user') %}Logged in as {{ session['user'] }} |
 <a href="/notes">My notes</a> | <a href="/search">Search</a> |
 {% if session.get('role') == 'admin' %}
 <a href="/admin">Admin</a> |
 {% endif %}
-<a href="/logout">Logout</a>
-{% else %}<a href="/login">Login</a> | <a href="/register">Register</a>{% endif %}</p><hr>
+<form action="/logout" method="post" style="display:inline;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button>Logout</button>
+</form>
+{% else %}<a href="/login">Login</a> | <a href="/register">Register</a>{% endif %}</div><hr>
 {{ body|safe }}
 """
 
@@ -80,6 +85,8 @@ PAGE = """
 def page(body):
     return render_template_string(PAGE, body=body)
 
+def csrf_field():
+    return f'<input type="hidden" name="csrf_token" value="{escape(generate_csrf())}">'
 
 @app.route("/")
 def index():
@@ -111,7 +118,8 @@ def register():
             return page("Unable to register username."), 409
 
         return redirect("/login")
-    return page('<form method="post">User <input name="username"> Password '
+    return page('<form method="post">' + csrf_field() +
+                'User <input name="username"> Password '
                 '<input type="password" name="password"> '
                 '<button>Register</button></form>')
 
@@ -138,11 +146,12 @@ def login():
             return redirect("/notes")
 
         return page("Invalid username or password.")
-    return page('<form method="post">User <input name="username"> Password '
+    return page('<form method="post">' + csrf_field() +
+                'User <input name="username"> Password '
                 '<input type="password" name="password"> <button>Login</button></form>')
 
 
-@app.route("/logout")
+@app.route("/logout", methods=["POST"])
 def logout():
     session.clear()
     return redirect("/")
@@ -167,7 +176,8 @@ def notes():
         db.commit()
     rows = db.execute("SELECT * FROM notes WHERE owner_id = ?", (session["uid"],)).fetchall()
     items = "".join(f"<li><a href='/note/{r['id']}'>{escape(r['title'])}</a></li>" for r in rows)
-    form = ('<form method="post">Title <input name="title"> Body <input name="body">'
+    form = ('<form method="post">' + csrf_field() +
+            'Title <input name="title"> Body <input name="body">'
             '<button>Add note</button></form>')
     return page(f"<h2>My notes</h2><ul>{items}</ul>{form}")
 
