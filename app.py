@@ -9,13 +9,16 @@ Your job in Track B: find the problems, fix them, and document what you did.
 import os
 import re
 import sqlite3
+import logging
 from flask import Flask, request, session, redirect, render_template_string, g, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 from markupsafe import escape
-from flask_wtf.csrf import CSRFProtect, generate_csrf
+from flask_wtf.csrf import CSRFProtect, generate_csrf, CSRFError
 from cryptography.fernet import Fernet, InvalidToken
 
 app = Flask(__name__)
+app.logger.setLevel(logging.INFO)
+logging.getLogger("werkzeug").setLevel(logging.WARNING)
 app.secret_key = os.environ["SECURENOTES_SECRET_KEY"]
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
@@ -91,17 +94,24 @@ PAGE = """
 {{ body|safe }}
 """
 
-
 def page(body):
     return render_template_string(PAGE, body=body)
 
 def csrf_field():
     return f'<input type="hidden" name="csrf_token" value="{escape(generate_csrf())}">'
 
+@app.errorhandler(CSRFError)
+def handle_csrf_error(error):
+    app.logger.warning("Request rejected: CSRF validation failed.")
+    return "Invalid or expired request.", 400
+
+@app.errorhandler(500)
+def internal_server_error(error):
+    return "An unexpected error occurred.", 500
+
 @app.route("/")
 def index():
     return page("<p>Welcome to SecureNotes.</p>")
-
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
@@ -139,9 +149,11 @@ def login():
     if request.method == "POST":
         u = request.form.get("username", "").lower()
         if not re.fullmatch(r"[a-z0-9_-]{3,32}", u):
+            app.logger.warning("Invalid username")
             return page("Invalid username or password."), 400
         p = request.form.get("password", "")
         if not 8 <= len(p) <= 128:
+            app.logger.warning("Invalid password length")
             return page("Invalid username or password."), 400
         db = get_db()
         user = db.execute(
@@ -153,8 +165,10 @@ def login():
             session["user"] = user["username"]
             session["uid"] = user["id"]
             session["role"] = user["role"]
+            app.logger.info("Successful login: user_id=%s", user["id"])
             return redirect("/notes")
 
+        app.logger.warning("Failed login attempt: Invalid credentials")
         return page("Invalid username or password.")
     return page('<form method="post">' + csrf_field() +
                 'User <input name="username"> Password '
@@ -163,6 +177,8 @@ def login():
 
 @app.route("/logout", methods=["POST"])
 def logout():
+    if "uid" in session:
+        app.logger.info("Logout: user_id=%s", session["uid"])
     session.clear()
     return redirect("/")
 
@@ -198,12 +214,14 @@ def note(note_id):
         return redirect("/login")
     r = get_db().execute("SELECT title, body FROM notes WHERE id = ? AND owner_id = ?", (note_id, session["uid"])).fetchone()
     if r is None:
+        app.logger.warning("Note unavailable: user_id=%s", session["uid"])
         abort(404)
 
     try:
         body = decrypt_note(r["body"])
     except InvalidToken:
-        return page ("Unable to decrypt note."), 500
+        app.logger.error("Note decryption failed: note_id=%s", note_id)
+        abort(500)
     return page(f"<h2>{escape(r['title'])}</h2><p>{escape(body)}</p>")
 
 
@@ -235,6 +253,7 @@ def admin():
     ).fetchone()
 
     if not user or user["role"] != "admin":
+        app.logger.warning("Admin access denied: user_id=%s", session["uid"])
         abort(403)
 
     users = db.execute(
