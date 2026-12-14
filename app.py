@@ -152,17 +152,21 @@ def notes():
 def note(note_id):
     if "uid" not in session:
         return redirect("/login")
-    r = get_db().execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+    r = get_db().execute("SELECT title, body FROM notes WHERE id = ? AND owner_id = ?", (note_id, session["uid"])).fetchone()
+    if r is None:
+        abort(404)
     return page(f"<h2>{r['title']}</h2><p>{r['body']}</p>")
 
 
 @app.route("/search")
 def search():
+    if "uid" not in session:
+        return redirect ("/login")
     q = request.args.get("q", "")
     results = ""
     if q:
         rows = get_db().execute(
-            f"SELECT title FROM notes WHERE title LIKE '%{q}%'").fetchall()
+            "SELECT title FROM notes WHERE owner_id = ? AND title LIKE ?",(session["uid"], f"%{q}%")).fetchall()
         results = "".join(f"<li>{r['title']}</li>" for r in rows)
         results = f"<p>Results for {q}:</p><ul>{results}</ul>"
     return page('<form>Search <input name="q"><button>Go</button></form>' + results)
