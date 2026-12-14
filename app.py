@@ -47,8 +47,6 @@ def init_db():
     db = sqlite3.connect(DB)
     db.executescript(
         """
-        DROP TABLE IF EXISTS users;
-        DROP TABLE IF EXISTS notes;
         CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT,
                             role TEXT);
         CREATE TABLE notes (id INTEGER PRIMARY KEY, owner_id INTEGER, title TEXT, body TEXT);
@@ -251,5 +249,6 @@ def admin():
     return page(f"<h2>Admin: all users</h2><table border=1>{rows}</table>")
 
 if __name__ == "__main__":
-    init_db()
+    if not os.path.exists(DB):
+        init_db()
     app.run(host="127.0.0.1", port=5000, debug=False)
