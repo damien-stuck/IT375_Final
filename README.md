@@ -1,22 +1,80 @@
 # IT375 Track B: Insecure Baseline (SecureNotes)
 
 SecureNotes is a small Python (Flask) notes app with regular users and an admin.
-**It is intentionally insecure.** It contains vulnerabilities from several categories we covered in Weeks 1 to 9.
-Your Track B job is to find them, fix them, and document what you found and fixed in your report.
 
-> Run this only on your own computer. Do not deploy it, expose it to the internet, or put real data in it.
+>**Warning** Run this only on your own computer. Do not deploy it, expose it to the internet, or put real data in it.
 
-## Run it
+## Prerequisites
 
-1. Install Python 3.10 or newer.
-2. In this folder, run:
-   ```
-   pip install -r requirements.txt
-   python app.py
-   ```
-3. Open http://127.0.0.1:5000
+Python 3.10 or newer with `pip` and virtual environment support, a web browser, and Bash (Linux) or PowerShell (Windows). Run all commands from the project directory.
 
-The database (`securenotes.db`) is created automatically on first run.
+## Quick Start
+
+The startup scripts create the virtual environment, install dependencies, configure keys as needed, and launch SecureNotes. Review the scripts before running them. No administrator privileges are required.
+
+**Linux**
+
+```bash
+bash start.sh
+```
+
+**Windows**
+
+```powershell
+.\start.ps1
+```
+
+Open [http://127.0.0.1:5000](http://127.0.0.1:5000). Press `Ctrl+C` to stop the application.
+
+## Manual Setup
+
+Use these instructions if you prefer not to run the startup scripts. On Windows, use a private directory within your user profile.
+
+**Key generation:** If `securenotes.key` already exists, skip the encryption key generation command. If `securenotes.db` exists but the key is missing, restore the original key or delete the database to start fresh. Deleting the database removes all existing accounts and notes.
+
+### Linux (Bash)
+
+First-time setup:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+umask 077
+.venv/bin/python -c "from cryptography.fernet import Fernet; open('securenotes.key', 'xb').write(Fernet.generate_key())"
+```
+
+First and subsequent launches:
+
+```bash
+umask 077
+if [ -z "${SECURENOTES_SECRET_KEY:-}" ]; then
+    export SECURENOTES_SECRET_KEY=$(.venv/bin/python -c "import secrets; print(secrets.token_hex(32))")
+fi
+.venv/bin/python app.py
+```
+
+### Windows (PowerShell)
+
+First-time setup:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -c "from cryptography.fernet import Fernet; open('securenotes.key', 'xb').write(Fernet.generate_key())"
+```
+
+First and subsequent launches:
+
+```powershell
+if (-not $env:SECURENOTES_SECRET_KEY) {
+    $env:SECURENOTES_SECRET_KEY = .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"
+}
+.\.venv\Scripts\python.exe app.py
+```
+
+When restarting from the same configured terminal, only the final Python command is needed. A new session signing key invalidates existing sessions but does not affect stored notes.
+
+The database and demonstration accounts are created on first launch. Subsequent launches preserve existing data. Use a fresh database if upgrading from the insecure baseline.
 
 ## Test accounts (made up)
 
@@ -32,59 +90,14 @@ The database (`securenotes.db`) is created automatically on first run.
 - Search note titles
 - Admin page listing all users
 
-## What you must keep in your final version
+## Security Notes
 
-Your hardened app still has to meet the Final Project minimum requirements: two user roles, a login flow with hashed and salted passwords, sensitive data protected at rest, at least two pages or endpoints that take user input, server-side input validation, and safe error handling.
+- Passwords are hashed using scrypt; note bodies are encrypted using Fernet.
+- Note titles remain unencrypted to support search.
+- The database, encryption key, and session signing key must not be committed to Git.
+- HTTP, demonstration credentials, and console logging are intended for local testing only.
+- See the security assessment report for remaining limitations and implementation details.
 
-## What to hand in
+## Uninstallation
 
-Follow the Final Project document (Modules > Final Week > Final Project). Put your fixed code in your own GitHub repository, and list every vulnerability you found, how you found it, and how you fixed it in your report. Run a SAST or DAST scan (Week 9) and include the results. Do not upload `securenotes.db` or any real secrets to GitHub.
-
-You are not given a list of the vulnerabilities. Finding them is part of the assignment.
-
-## Configuration
-
-### Session Signing Key
-
-A randomly generated session signing key is required before starting
-the application.
-
-**Linux (Bash):**
-```bash
-export SECURENOTES_SECRET_KEY=$(python -c "import secrets; print(secrets.token_hex(32))")
-```
-
-**Windows (PowerShell):**
-```powershell
-$env:SECURENOTES_SECRET_KEY = python -c "import secrets; print(secrets.token_hex(32))"
-```
-
-Start the application from the same terminal:
-
-```bash
-python app.py
-```
-
-The environment variable must be configured for each new terminal
-session. Generating a new key invalidates existing session cookies.
-
-### Encryption Key
-
-Generate an encryption key before starting the application for the
-first time:
-
-```bash
-python -c "from cryptography.fernet import Fernet; open('securenotes.key', 'xb').write(Fernet.generate_key())"
-```
-
-On Linux, restrict access to the key file:
-
-```bash
-chmod 600 securenotes.key
-```
-
-On Windows, restrict access through the file's security permissions.
-
-The encryption key must be retained between application restarts.
-Deleting or replacing the key will prevent decryption of existing
-encrypted notes.
+Stop SecureNotes with `Ctrl+C`, close terminals using the project directory, and delete the directory. This removes the application, virtual environment, database, and encryption key. Back up the database and its matching key beforehand if you wish to retain your notes.
